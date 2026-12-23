@@ -1,5 +1,5 @@
 import { matcher } from "./matching.mjs";
-import { organize } from "./organizer.mjs";
+import { organize, verifyFolder } from "./organizer.mjs";
 export function update(state, event) {
   switch (event.kind) {
     case "snapshot":
@@ -40,6 +40,7 @@ export async function watch(c, root) {
         },
         console.log,
         classify,
+        verifyFolder(c),
       );
     } finally {
       running = false;

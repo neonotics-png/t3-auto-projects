@@ -47,7 +47,12 @@ test("ignore debris and symlinks then detect nested work", async () => {
   assert.equal(await saved(dir), true);
 });
 test("defer busy sibling, then adopt once, preserve Git and stage nothing", async () => {
-  const sibling = { ...t, id: "b", activeRunId: "run" };
+  const sibling = {
+    ...t,
+    id: "b",
+    activeRunId: "run",
+    lineage: { parentThreadId: t.id, rootThreadId: t.id },
+  };
   const state = { threads: [t, sibling], projects: [p] };
   let calls = 0;
   const apply = () =>
@@ -164,4 +169,41 @@ test("filing rechecks the idle thread and never moves scratch artifacts", async 
   await writeFile(join(folder, ".keep"), "");
   await apply();
   assert.equal(moves.length, 1);
+});
+import { safeFamily, verifyFolder } from "./organizer.mjs";
+test("shared scratch requires one idle family, including archived and omitted siblings", async () => {
+  const child = { ...t, id: "child", lineage: { parentThreadId: t.id, rootThreadId: t.id } };
+  const snapshot = { threads: [t], archivedThreads: [child], projects: [p] };
+  assert.equal(safeFamily(t, snapshot), true);
+  assert.equal(safeFamily(t, snapshot, [t.id, "unknown"]), false);
+  for (const override of [
+    { lineage: {} },
+    { projectId: "other" },
+    { handoff: {} },
+    { status: "running" },
+    { pendingRuntimeRequest: {} },
+    { workflowRun: {} },
+    { pendingBackgroundTasks: [{}] },
+  ]) {
+    assert.equal(
+      safeFamily(t, { ...snapshot, archivedThreads: [{ ...child, ...override }] }),
+      false,
+    );
+  }
+  const verify = verifyFolder({
+    call: async (method) =>
+      method.endsWith("ThreadIds") ? { threadIds: [t.id, child.id] } : { snapshot },
+  });
+  assert.equal(await verify(t), true);
+  assert.equal(await verify({ ...t, updatedAt: "stale" }), false);
+  assert.equal(
+    safeFamily(
+      { ...t, title: "Create Hyperreal Speed Racer Game" },
+      {
+        ...snapshot,
+        projects: [p, { id: "elsewhere", title: "Speed Racer", workspaceRoot: "/elsewhere" }],
+      },
+    ),
+    false,
+  );
 });

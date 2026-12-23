@@ -69,8 +69,57 @@ export async function ensureRepo(dir) {
   if ((await realpath(await git("rev-parse", "--show-toplevel"))) !== (await realpath(dir)))
     throw Error("Unexpected repository root");
 }
+// Native promotion adopts every thread in a folder, including archived members.
+export function safeFamily(t, snapshot, ids) {
+  const members = [...snapshot.threads, ...(snapshot.archivedThreads ?? [])].filter(
+    (x) => x.worktreePath === t.worktreePath,
+  );
+  const known = new Set(members.map((x) => x.id));
+  if (!known.has(t.id) || ids?.some((id) => !known.has(id)) || t.lineage?.parentThreadId)
+    return false;
+  for (const x of members) {
+    if (
+      x.projectId !== t.projectId ||
+      x.activeRunId ||
+      x.pendingRuntimeRequest ||
+      x.handoff ||
+      x.workflowRun ||
+      x.pendingBackgroundTasks?.length ||
+      !["completed", "idle", "failed", "interrupted", "cancelled", "rolled_back"].includes(x.status)
+    )
+      return false;
+    if (x.id !== t.id && (!x.lineage?.parentThreadId || x.lineage.rootThreadId !== t.id))
+      return false;
+  }
+  // A title match can block a duplicate, but never authorizes moving a session.
+  const title = t.title.trim().toLowerCase();
+  return !snapshot.projects.some(
+    (p) =>
+      p.id !== t.projectId &&
+      p.workspaceRoot !== t.worktreePath &&
+      p.title?.trim().length >= 4 &&
+      (" " + title + " ").includes(" " + p.title.trim().toLowerCase() + " "),
+  );
+}
+export const verifyFolder = (client) => async (t) => {
+  const { threadIds } = await client.call("orchestration.getWorktreeThreadIds", {
+    worktreePath: t.worktreePath,
+  });
+  const { snapshot } = await client.call("orchestration.subscribeShell");
+  const current = snapshot.threads.find((x) => x.id === t.id);
+  return (
+    current?.status === "completed" &&
+    !current.archivedAt &&
+    !current.deletedAt &&
+    current.updatedAt === t.updatedAt &&
+    current.worktreePath === t.worktreePath &&
+    current.projectId === t.projectId &&
+    threadIds.includes(t.id) &&
+    safeFamily(current, snapshot, threadIds)
+  );
+};
 const pendingRepos = new Map();
-export async function organize(snapshot, root, promote, report = console.log, classify) {
+export async function organize(snapshot, root, promote, report = console.log, classify, verify) {
   if (promote)
     for (const [id, dir] of pendingRepos) {
       const project = snapshot.projects.find((p) => p.id === id);
@@ -104,6 +153,7 @@ export async function organize(snapshot, root, promote, report = console.log, cl
           await classify(t, snapshot.projects, root, !!promote, report);
         continue;
       }
+      if (!safeFamily(t, snapshot) || (verify && !(await verify(t)))) continue;
       const owner = snapshot.projects.find((p) => p.workspaceRoot === dir);
       if (owner?.archivedAt || owner?.deletedAt) continue;
       done.add(dir);

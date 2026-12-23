@@ -1,7 +1,7 @@
 import { matcher } from "./matching.mjs";
 import { watch } from "./watcher.mjs";
 import { connect, home } from "./client.mjs";
-import { organize } from "./organizer.mjs";
+import { organize, verifyFolder } from "./organizer.mjs";
 import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 const root = resolve(home, "scratch");
@@ -23,6 +23,7 @@ async function scan() {
       mode === "--dry-run" ? null : (threadId) => c.call("projects.createFromThread", { threadId }),
       console.log,
       matcher(c),
+      verifyFolder(c),
     );
   } finally {
     c.close();

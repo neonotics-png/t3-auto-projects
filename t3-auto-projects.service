@@ -1,0 +1,12 @@
+[Unit]
+Description=T3 Auto Projects
+[Service]
+Type=simple
+WorkingDirectory=%h/Projects/t3-auto-projects
+Environment=PATH=%h/.local/bin:%h/.t3/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node main.mjs --watch
+Restart=on-failure
+RestartSec=15
+UMask=0077
+[Install]
+WantedBy=default.target

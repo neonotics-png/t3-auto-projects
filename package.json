@@ -1,0 +1,13 @@
+{
+  "name": "t3-auto-projects",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test.mjs",
+    "start": "node main.mjs --watch"
+  },
+  "engines": {
+    "node": ">=22.15"
+  }
+}

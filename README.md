@@ -1,10 +1,28 @@
 # T3 Auto Projects
 
-Start in **No project**. Once a user thread finishes successfully with a saved file, the organizer asks T3 to turn its folder into a named project. The folder stays put. T3 keeps the thread history, siblings and schedules together. The organizer initializes a local Git repository on main if needed. It never stages, commits, pushes or publishes project files.
+Start in **No project**. Save a file and finish a turn. T3 Auto Projects creates a named project in the same folder and initializes a local Git repository. If you edited an existing project instead, the organizer can file the conversation there.
 
-## Run on the host
+## Install on the T3 host
 
-Use Node.js 22.15+ with built-in WebSocket, Git and a running T3 host with the v2 shell and projects.createFromThread APIs. Run once per host under the user who runs T3. All clients and providers sharing that host see its project changes. This is independent of Electron bundles. Tested on Linux with Node 26 and T3 nightly 0.1.17-nightly.20261213.6145.
+Have T3 running with its CLI on PATH, Git, Node.js 22.15+ and npm. Run once as the T3 user on each host. All clients connected to that host share the results.
+
+```sh
+npx --yes https://codeload.github.com/neonotics-png/t3-auto-projects/tar.gz/refs/tags/v0.2.0
+```
+
+Installation starts a scan of **existing and future** unarchived threads, including settled ones. To preview before installing, clone the repository and run `node main.mjs --dry-run` first. To remove auto-start, repeat the installation command with ` --uninstall`. Your projects, Git history and program files stay in place.
+
+The installer copies the runtime into `~/.t3-auto-projects` and registers a systemd user service on Linux, a LaunchAgent on macOS or a login task on Windows. Set T3CODE_HOME or T3_BIN before installation to select a custom data root or executable. Reinstall after moving Node or T3. Linux is verified with live T3. macOS and Windows have platform-specific startup configurations and still need live T3 validation.
+
+## How filing works
+
+- **Saved work in scratch** uses T3’s native project promotion. It keeps the thread title, folder, sibling threads and schedules together. Git setup preserves existing branches and never stages, commits, pushes or publishes your files.
+- **An empty scratch folder and edits elsewhere** can match an existing project. All completed file changes returned by T3 must resolve to existing files with the same unique, deepest registered owner. T3 changes the thread’s working directory and detaches its provider session. The conversation stays in T3. No files move. Unrelated titles alone never trigger a move.
+- **Unclear matches** stay put. Mixed roots, missing files, ambiguous owners, active work, archived threads, side chats and delegated work are excluded. Logs, hidden files, dependency caches and empty files alone do not create projects. The scan visits up to 256 directories.
+
+The watcher listens for shell changes and checks again every 30 seconds. It requires a local loopback T3 v2 host with shell subscriptions, thread projections, projects.createFromThread and threads.moveWorkspace. It requests one-hour orchestration read and operate sessions through the CLI and keeps credentials in memory. Matching runs locally on the file paths reported by T3. No additional model calls or direct database edits.
+
+## Development and diagnostics
 
 ```sh
 node --test test.mjs
@@ -13,12 +31,4 @@ node main.mjs --once
 node main.mjs --watch
 ```
 
-The default is dry run. Set T3CODE_HOME to select another data root or T3_BIN to select the CLI executable. Use a loopback HTTP runtime. The client requests short-lived orchestration read and operate scopes via the local CLI and keeps credentials in memory. It uses T3's WebSocket API without opening SQLite or sending file contents to a model.
-
-For Linux user services, put this checkout at ~/Projects/t3-auto-projects and ensure the service PATH resolves node, git and t3. Run `systemctl --user enable --now "$PWD/t3-auto-projects.service"`. Inspect with `journalctl --user -u t3-auto-projects -f`. Stop with `systemctl --user disable --now t3-auto-projects`. Stopping leaves projects and repositories intact. Other systems can supervise the watch command with their own process manager.
-
-## Boundaries
-
-The watcher checks existing unarchived threads including settled ones, listens for shell updates, and rechecks every 30 seconds for external saves and retries. Busy, failed, unnamed, archived, delegated and workflow threads wait or stay untouched. The scan considers nonempty ordinary files in up to 256 directories. It skips links, hidden entries, common caches, logs, temporary files and dependencies. It does not infer ownership from unrelated edits outside the scratch folder or combine folders by title.
-
-An existing Git root keeps its branch. Git setup follows successful T3 adoption. If Git fails, watch mode retries during the same process. A restart between adoption and Git setup can require manual git init. No GitHub credentials are required.
+Use one watcher per host. On Linux inspect `journalctl --user -u t3-auto-projects -n 30`. Git setup follows successful T3 adoption. Watch mode retries Git failures in the same process. A restart during that gap can require manual Git initialization.

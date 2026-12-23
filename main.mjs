@@ -1,3 +1,4 @@
+import { matcher } from "./matching.mjs";
 import { watch } from "./watcher.mjs";
 import { connect, home } from "./client.mjs";
 import { organize } from "./organizer.mjs";
@@ -20,6 +21,8 @@ async function scan() {
       snapshot,
       root,
       mode === "--dry-run" ? null : (threadId) => c.call("projects.createFromThread", { threadId }),
+      console.log,
+      matcher(c),
     );
   } finally {
     c.close();

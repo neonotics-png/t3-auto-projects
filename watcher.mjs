@@ -1,3 +1,4 @@
+import { matcher } from "./matching.mjs";
 import { organize } from "./organizer.mjs";
 export function update(state, event) {
   switch (event.kind) {
@@ -21,6 +22,7 @@ export function update(state, event) {
   }
 }
 export async function watch(c, root) {
+  const classify = matcher(c);
   const state = { threads: new Map(), projects: new Map() };
   let running = false,
     timer;
@@ -36,6 +38,8 @@ export async function watch(c, root) {
           state.threads.delete(threadId);
           return result;
         },
+        console.log,
+        classify,
       );
     } finally {
       running = false;

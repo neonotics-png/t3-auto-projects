@@ -70,7 +70,7 @@ export async function ensureRepo(dir) {
     throw Error("Unexpected repository root");
 }
 const pendingRepos = new Map();
-export async function organize(snapshot, root, promote, report = console.log) {
+export async function organize(snapshot, root, promote, report = console.log, classify) {
   if (promote)
     for (const [id, dir] of pendingRepos) {
       const project = snapshot.projects.find((p) => p.id === id);
@@ -99,7 +99,11 @@ export async function organize(snapshot, root, promote, report = console.log) {
     )
       continue;
     try {
-      if (!(await saved(dir))) continue;
+      if (!(await saved(dir))) {
+        if (classify && snapshot.threads.filter((x) => x.worktreePath === dir).length === 1)
+          await classify(t, snapshot.projects, root, !!promote, report);
+        continue;
+      }
       const owner = snapshot.projects.find((p) => p.workspaceRoot === dir);
       if (owner?.archivedAt || owner?.deletedAt) continue;
       done.add(dir);

@@ -89,3 +89,79 @@ test("live shell handles completion, archive, deletion and reconnect", () => {
   update(s, { kind: "snapshot", snapshot: { threads: [t], projects: [p] } });
   assert.equal(s.threads.size, 1);
 });
+import { matchProject } from "./matching.mjs";
+test("route only verified edits to a single deepest project", async () => {
+  const project = { id: "demo", workspaceRoot: dir };
+  const nested = { id: "src", workspaceRoot: join(dir, "src") };
+  const change = {
+    type: "file_change",
+    status: "completed",
+    fileName: join(dir, "src", "index.js"),
+  };
+  const match = (changes, projects = [p, project, nested]) => matchProject(changes, projects, root);
+  assert.equal((await match([change])).id, "src");
+  assert.equal((await match([change], [p, project])).id, "demo");
+  assert.equal(await match([change, { ...change, fileName: join(dir, "empty.md") }]), undefined);
+  for (const attrs of [
+    { status: "failed" },
+    { fileName: "relative.js" },
+    { fileName: join(dir, "missing") },
+    { changes: [{ path: change.fileName, operation: "delete" }] },
+  ])
+    assert.equal(await match([{ ...change, ...attrs }]), undefined);
+  assert.equal(await match([change], [project, { ...nested, archivedAt: "now" }]), undefined);
+  assert.equal(await match([change], [nested, { ...nested, id: "duplicate" }]), undefined);
+});
+import { plan } from "./install.mjs";
+for (const platform of ["linux", "darwin", "win32"])
+  test("installer " + platform, () => {
+    const config = plan(platform, "/Users/A & B's", "/Node path/node", { PATH: "/bin" });
+    assert.match(config.body, /--watch/);
+    assert.match(config.body, /main\.mjs/);
+    if (platform === "darwin") assert.match(config.body, /&amp;/);
+    if (platform === "win32") assert.match(config.body, /B''s/);
+    if (platform === "linux") assert.match(config.body, /ExecStart="\/Node path\/node"/);
+  });
+import { invocation } from "./client.mjs";
+test("Windows CLI shim keeps arguments quoted and rejects metacharacters", () => {
+  const [, args] = invocation("C:\\Program Files\\t3.cmd", ["auth", "Auto Projects"], "win32");
+  assert.match(args.at(-1), /"Auto Projects"/);
+  assert.throws(() => invocation("t3&x.cmd", [], "win32"));
+});
+import { matcher } from "./matching.mjs";
+test("filing rechecks the idle thread and never moves scratch artifacts", async () => {
+  const folder = join(root, "blank");
+  await mkdir(folder);
+  const thread = { ...t, worktreePath: folder, latestRunId: "run" };
+  const project = { id: "atlas", workspaceRoot: dir, title: "Atlas" };
+  const projects = [p, project];
+  let busy = true;
+  const moves = [];
+  const route = matcher({
+    call: async (tag, input) => {
+      if (tag === "orchestration.getThreadProjection")
+        return {
+          thread,
+          turnItems: [
+            { type: "file_change", status: "completed", fileName: join(dir, "src", "index.js") },
+          ],
+        };
+      if (tag === "orchestration.subscribeShell")
+        return {
+          snapshot: { threads: [{ ...thread, activeRunId: busy ? "run" : null }], projects },
+        };
+      assert.equal(tag, "threads.moveWorkspace");
+      moves.push(input);
+      return { projectId: "atlas" };
+    },
+  });
+  const apply = () => route(thread, projects, root, true, () => {});
+  await apply();
+  assert.equal(moves.length, 0);
+  busy = false;
+  await apply();
+  assert.deepEqual(moves, [{ threadId: "a", target: { type: "project", projectId: "atlas" } }]);
+  await writeFile(join(folder, ".keep"), "");
+  await apply();
+  assert.equal(moves.length, 1);
+});

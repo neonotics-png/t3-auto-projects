@@ -1,7 +1,10 @@
 {
   "name": "t3-auto-projects",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "bin": {
+    "t3-auto-projects": "./install.mjs"
+  },
   "type": "module",
   "scripts": {
     "test": "node --test test.mjs",

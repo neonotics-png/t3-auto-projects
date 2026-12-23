@@ -3,7 +3,23 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { homedir } from "node:os";
-export const home = process.env.T3CODE_HOME || join(homedir(), ".t3");
+const settings = await readFile(new URL("./settings.json", import.meta.url), "utf8")
+  .then(JSON.parse)
+  .catch((e) => {
+    if (e.code !== "ENOENT") throw e;
+    return {};
+  });
+export const home = settings.T3CODE_HOME || process.env.T3CODE_HOME || join(homedir(), ".t3");
+const cli = settings.T3_BIN || process.env.T3_BIN || "t3";
+export function invocation(binary, args, platform = process.platform) {
+  if (platform !== "win32" || /\.exe$/i.test(binary)) return [binary, args];
+  if (/[%!"^&|<>\r\n]/.test(binary) || args.some((a) => !/^[a-z0-9: -]+$/i.test(a)))
+    throw Error("Use a safe T3_BIN path");
+  return [
+    process.env.ComSpec || "cmd.exe",
+    ["/d", "/s", "/c", '"' + [binary, ...args].map((a) => '"' + a + '"').join(" ") + '"'],
+  ];
+}
 let session;
 export async function connect() {
   const { origin, pid } = JSON.parse(
@@ -14,13 +30,10 @@ export async function connect() {
   process.kill(pid, 0);
   if (!session || session.origin !== origin || session.until < Date.now()) {
     const { stdout } = await promisify(execFile)(
-      process.env.T3_BIN || "t3",
-      [
+      ...invocation(cli, [
         "auth",
         "session",
         "issue",
-        "--base-dir",
-        home,
         "--label",
         "Auto Projects",
         "--scope",
@@ -30,8 +43,13 @@ export async function connect() {
         "--ttl",
         "1h",
         "--token-only",
-      ],
-      { timeout: 15000 },
+      ]),
+      {
+        timeout: 15000,
+        windowsHide: true,
+        windowsVerbatimArguments: process.platform === "win32" && !/\.exe$/i.test(cli),
+        env: { ...process.env, T3CODE_HOME: home },
+      },
     );
     session = { origin, token: stdout.trim(), until: Date.now() + 3500000 };
   }
